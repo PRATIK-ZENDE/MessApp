@@ -393,41 +393,41 @@ async function initiateUpiPayment() {
         
         if (isMobile) {
             // On mobile: Show multiple payment options
-            setPaymentFeedback('Choose any payment method below', 'info');
+            setPaymentFeedback('Choose your preferred payment method below', 'info');
             
             // Add multiple payment options
             const upiDetails = document.getElementById('upiDetails');
             upiDetails.innerHTML = `
+                <div class="card border-primary mb-3">
+                    <div class="card-header bg-primary text-white">
+                        <i class="fas fa-mobile-alt me-2"></i><strong>Method 1: Open UPI App Directly</strong>
+                    </div>
+                    <div class="card-body">
+                        <button class="btn btn-primary btn-lg w-100 mb-2" onclick="tryOpenUpiApp('${upiLink}')">
+                            <i class="fas fa-rocket me-2"></i>Open in Google Pay / PhonePe / Paytm
+                        </button>
+                        <p class="small text-muted mb-0">Tries to open your installed UPI app automatically</p>
+                    </div>
+                </div>
+                
                 <div class="card border-success mb-3">
                     <div class="card-header bg-success text-white">
-                        <i class="fas fa-qrcode me-2"></i><strong>Method 1: Scan QR Code (Recommended)</strong>
+                        <i class="fas fa-qrcode me-2"></i><strong>Method 2: Scan QR Code</strong>
                     </div>
                     <div class="card-body">
                         <p class="small mb-0">Open any UPI app and scan the QR code above</p>
                     </div>
                 </div>
                 
-                <div class="card border-primary mb-3">
-                    <div class="card-header bg-primary text-white">
-                        <i class="fas fa-copy me-2"></i><strong>Method 2: Copy & Paste UPI ID</strong>
+                <div class="card border-info mb-3">
+                    <div class="card-header bg-info text-white">
+                        <i class="fas fa-copy me-2"></i><strong>Method 3: Manual Copy & Paste</strong>
                     </div>
                     <div class="card-body">
-                        <button class="btn btn-primary btn-sm w-100 mb-2" onclick="copyUpiId('${data.upi_id}')">
+                        <button class="btn btn-info btn-sm w-100 mb-2" onclick="copyUpiId('${data.upi_id}')">
                             <i class="fas fa-copy me-2"></i>Copy UPI ID: ${data.upi_id}
                         </button>
-                        <p class="small text-muted mb-0">Then open your UPI app and paste to pay</p>
-                    </div>
-                </div>
-                
-                <div class="card border-secondary mb-3">
-                    <div class="card-header bg-secondary text-white">
-                        <i class="fas fa-mobile-alt me-2"></i><strong>Method 3: Auto-Open UPI App (May Not Work)</strong>
-                    </div>
-                    <div class="card-body">
-                        <button class="btn btn-secondary btn-sm w-100 mb-2" onclick="tryOpenUpiApp('${upiLink}')">
-                            <i class="fas fa-external-link-alt me-2"></i>Try Auto-Opening
-                        </button>
-                        <p class="small text-muted mb-0">Some browsers block this feature</p>
+                        <p class="small text-muted mb-0">Copy UPI ID, then open your app and paste to pay</p>
                     </div>
                 </div>
                 
@@ -455,65 +455,110 @@ async function initiateUpiPayment() {
 function tryOpenUpiApp(upiLink) {
     const isAndroid = /Android/i.test(navigator.userAgent);
     const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const isChrome = /Chrome/i.test(navigator.userAgent);
+    const isSamsung = /SamsungBrowser/i.test(navigator.userAgent);
     
     // Show immediate feedback
-    setPaymentFeedback('Attempting to open UPI app...', 'info');
+    setPaymentFeedback('Opening UPI app...', 'info');
     
-    // Strategy: Try multiple methods with delays to see which one works
-    let attemptCount = 0;
-    const maxAttempts = 3;
-    
-    function tryMethod(methodNum) {
-        attemptCount++;
+    if (isAndroid) {
+        // Extract UPI parameters from the link
+        const url = new URL(upiLink);
+        const params = url.searchParams;
         
-        try {
-            if (isAndroid) {
-                // Android: Try multiple approaches
-                if (methodNum === 1) {
-                    // Method 1: Direct UPI link (works in some browsers)
-                    window.location.href = upiLink;
-                } else if (methodNum === 2) {
-                    // Method 2: Open in new window (avoids some browser blocks)
-                    window.open(upiLink, '_blank');
-                } else if (methodNum === 3) {
-                    // Method 3: Create invisible link and click it
-                    const link = document.createElement('a');
-                    link.href = upiLink;
-                    link.style.display = 'none';
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
-                }
-            } else if (isIOS) {
-                // iOS: Standard UPI link
-                window.location.href = upiLink;
-            } else {
-                // Desktop/Other: Just show message
-                setPaymentFeedback('UPI deep links work best on mobile. Please scan the QR code instead', 'warning');
+        // Build UPI payment string
+        const pa = params.get('pa');
+        const pn = params.get('pn');
+        const tn = params.get('tn');
+        const am = params.get('am');
+        const cu = params.get('cu') || 'INR';
+        
+        // Try multiple UPI apps using Android Intent URLs
+        const upiApps = [
+            { name: 'Google Pay', package: 'com.google.android.apps.nbu.paisa.user', scheme: 'tez://upi/pay' },
+            { name: 'PhonePe', package: 'com.phonepe.app', scheme: 'phonepe://pay' },
+            { name: 'Paytm', package: 'net.one97.paytm', scheme: 'paytmmp://pay' },
+            { name: 'Amazon Pay', package: 'in.amazon.mShop.android.shopping', scheme: 'amazonpay://pay' },
+            { name: 'BHIM', package: 'in.org.npci.upiapp', scheme: 'upi://pay' },
+            { name: 'Any UPI App', package: '', scheme: 'upi://pay' } // Fallback to generic UPI
+        ];
+        
+        let currentAppIndex = 0;
+        
+        function tryNextApp() {
+            if (currentAppIndex >= upiApps.length) {
+                // All attempts failed
+                setPaymentFeedback('❌ Could not open UPI app automatically. Please scan QR code or copy UPI ID', 'warning');
                 return;
             }
             
-            // Check if app opened after a delay
-            setTimeout(() => {
-                // If we're still on the page, the app probably didn't open
-                if (document.hasFocus() && attemptCount < maxAttempts) {
-                    tryMethod(attemptCount + 1);
-                } else if (attemptCount >= maxAttempts) {
-                    setPaymentFeedback('UPI app couldn\'t be opened automatically. Please use one of these options: 1) Scan the QR code, 2) Copy the UPI ID and paste in your app', 'warning');
-                }
-            }, 1500);
+            const app = upiApps[currentAppIndex];
+            currentAppIndex++;
             
-        } catch (e) {
-            if (attemptCount < maxAttempts) {
-                setTimeout(() => tryMethod(attemptCount + 1), 500);
-            } else {
-                setPaymentFeedback('Please scan the QR code or copy the UPI ID to complete payment', 'warning');
+            try {
+                let intentUrl;
+                
+                if (app.package) {
+                    // Try app-specific Intent URL
+                    intentUrl = `intent://pay?pa=${pa}&pn=${encodeURIComponent(pn)}&tn=${encodeURIComponent(tn)}&am=${am}&cu=${cu}#Intent;scheme=upi;package=${app.package};end`;
+                } else {
+                    // Generic UPI Intent (works with any UPI app)
+                    intentUrl = `intent://pay?pa=${pa}&pn=${encodeURIComponent(pn)}&tn=${encodeURIComponent(tn)}&am=${am}&cu=${cu}#Intent;scheme=upi;S.browser_fallback_url=${encodeURIComponent('upi://pay?pa=' + pa + '&pn=' + pn + '&tn=' + tn + '&am=' + am + '&cu=' + cu)};end`;
+                }
+                
+                // Create an iframe to trigger the intent (works better than direct navigation)
+                const iframe = document.createElement('iframe');
+                iframe.style.display = 'none';
+                iframe.src = intentUrl;
+                document.body.appendChild(iframe);
+                
+                // Also try direct navigation as backup
+                setTimeout(() => {
+                    window.location.href = intentUrl;
+                }, 100);
+                
+                // Check if it worked after 2 seconds
+                setTimeout(() => {
+                    document.body.removeChild(iframe);
+                    
+                    // If page still has focus, app didn't open - try next
+                    if (document.hasFocus()) {
+                        setPaymentFeedback(`Trying ${app.name}...`, 'info');
+                        setTimeout(tryNextApp, 500);
+                    } else {
+                        // Success! App opened
+                        setPaymentFeedback('✅ UPI app opened! Complete payment there', 'success');
+                    }
+                }, 2000);
+                
+            } catch (e) {
+                console.error('Error opening app:', e);
+                setTimeout(tryNextApp, 500);
             }
         }
+        
+        // Start trying apps
+        tryNextApp();
+        
+    } else if (isIOS) {
+        // iOS: Use standard UPI link
+        try {
+            window.location.href = upiLink;
+            
+            setTimeout(() => {
+                if (document.hasFocus()) {
+                    setPaymentFeedback('❌ UPI app didn\'t open. Please scan the QR code', 'warning');
+                } else {
+                    setPaymentFeedback('✅ UPI app opened! Complete payment there', 'success');
+                }
+            }, 2000);
+        } catch (e) {
+            setPaymentFeedback('Please scan the QR code to complete payment', 'warning');
+        }
+    } else {
+        // Desktop/Other
+        setPaymentFeedback('⚠️ UPI deep links work only on mobile. Please scan the QR code', 'warning');
     }
-    
-    // Start with method 1
-    tryMethod(1);
 }
 
 function copyUpiId(upiId) {
