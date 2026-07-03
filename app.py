@@ -83,6 +83,8 @@ login_manager = LoginManager(app)
 login_manager.login_view = 'login'
 csrf = CSRFProtect(app)
 
+database_initialized = False
+
 # Models
 class User(UserMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -1987,6 +1989,7 @@ def delete_bill(bill_id):
 
 def init_db():
     """Initialize database and create admin user if it doesn't exist"""
+    global database_initialized
     try:
         # Ensure SQLite database directory exists
         database_uri = app.config['SQLALCHEMY_DATABASE_URI']
@@ -2028,10 +2031,18 @@ def init_db():
                 print("Default settings created.")
             
             print("Database initialized successfully.")
+            database_initialized = True
             
     except Exception as e:
         print(f"Error initializing database: {str(e)}")
         raise
+
+
+@app.before_request
+def ensure_database_ready():
+    global database_initialized
+    if not database_initialized:
+        init_db()
 
 # Initialize database
 def create_app():
