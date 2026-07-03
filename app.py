@@ -15,6 +15,7 @@ import string
 import hmac
 import hashlib
 from urllib.parse import quote
+from sqlalchemy import create_engine
 
 # Load environment variables from .env file
 from dotenv import load_dotenv
@@ -40,21 +41,40 @@ if database_uri.startswith('postgres://'):
 elif database_uri.startswith('postgresql://'):
     database_uri = database_uri.replace('postgresql://', 'postgresql+psycopg://', 1)
 
+def database_is_available(uri: str, engine_options: dict) -> bool:
+    if not uri.startswith('postgresql'):
+        return True
+
+    try:
+        test_engine = create_engine(uri, **engine_options)
+        with test_engine.connect() as connection:
+            connection.exec_driver_sql('SELECT 1')
+        return True
+    except Exception as exc:
+        print(f'Hosted database unavailable, falling back to SQLite: {exc}')
+        return False
+
+postgres_engine_options = {}
+if database_uri.startswith('postgresql'):
+    postgres_engine_options = {
+        'connect_args': {
+            'options': '-c client_encoding=utf8',
+            'sslmode': os.getenv('PGSSLMODE', 'require'),
+        }
+    }
+    if os.getenv('DATABASE_HOSTADDR'):
+        postgres_engine_options['connect_args']['hostaddr'] = os.getenv('DATABASE_HOSTADDR')
+
+if not database_is_available(database_uri, postgres_engine_options):
+    database_uri = default_db_uri
+    postgres_engine_options = {}
+
 app.config['SQLALCHEMY_DATABASE_URI'] = database_uri
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 # PostgreSQL connection options
 if database_uri.startswith('postgresql'):
-    connect_args = {
-        'options': '-c client_encoding=utf8',
-        'sslmode': os.getenv('PGSSLMODE', 'require'),
-    }
-    
-    # Only use hostaddr if explicitly set in environment (for IPv4-only networks)
-    if os.getenv('DATABASE_HOSTADDR'):
-        connect_args['hostaddr'] = os.getenv('DATABASE_HOSTADDR')
-    
-    app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {'connect_args': connect_args}
+    app.config['SQLALCHEMY_ENGINE_OPTIONS'] = postgres_engine_options
 else:
     app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {}
 
