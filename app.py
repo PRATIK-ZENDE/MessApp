@@ -2037,13 +2037,6 @@ def init_db():
         print(f"Error initializing database: {str(e)}")
         raise
 
-
-@app.before_request
-def ensure_database_ready():
-    global database_initialized
-    if not database_initialized:
-        init_db()
-
 # Initialize database
 def create_app():
     init_db()
