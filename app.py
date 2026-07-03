@@ -35,7 +35,9 @@ if database_uri.startswith('sqlite:///') and not database_uri.startswith('sqlite
         database_uri = 'sqlite:///' + os.path.normpath(absolute_path).replace('\\', '/')
 
 # If using PostgreSQL, ensure we use psycopg (not psycopg2)
-if database_uri.startswith('postgresql://'):
+if database_uri.startswith('postgres://'):
+    database_uri = database_uri.replace('postgres://', 'postgresql+psycopg://', 1)
+elif database_uri.startswith('postgresql://'):
     database_uri = database_uri.replace('postgresql://', 'postgresql+psycopg://', 1)
 
 app.config['SQLALCHEMY_DATABASE_URI'] = database_uri
