@@ -45,7 +45,10 @@ app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 # PostgreSQL connection options
 if database_uri.startswith('postgresql'):
-    connect_args = {'options': '-c client_encoding=utf8'}
+    connect_args = {
+        'options': '-c client_encoding=utf8',
+        'sslmode': os.getenv('PGSSLMODE', 'require'),
+    }
     
     # Only use hostaddr if explicitly set in environment (for IPv4-only networks)
     if os.getenv('DATABASE_HOSTADDR'):
